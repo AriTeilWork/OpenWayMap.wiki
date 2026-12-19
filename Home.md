@@ -8,20 +8,22 @@ The project aims to simplify journey planning, public transport navigation, tick
 
 This page documents potential external integrations, their capabilities, data providers, licensing conditions, and intended applications within OpenWayMap.
 
-The initial implementation uses open datasets, self-hosted routing, and keyless public data interfaces wherever possible. The technologies below describe the agreed MVP architecture, not completed features. Authentication-dependent and commercial integrations are deferred until their access conditions have been verified.
+The initial implementation uses open datasets, internal deterministic routing algorithms, and keyless public data interfaces wherever possible. The technologies below describe the proposed MVP architecture, not completed features. Authentication-dependent and commercial integrations are deferred until their access conditions have been verified.
 
 ### Selected MVP architecture
 
 | Component | Role |
 |---|---|
 | Fintraffic GTFS | National public transport schedules, routes and stops |
-| OpenTripPlanner | Self-hosted multimodal routing |
+| OpenWayMap Routing Engine | Deterministic route calculation, transfer analysis and journey optimization |
 | OpenStreetMap / Geofabrik | Geographic data and Finnish OSM extract |
 | Leaflet.js | Interactive map and transport visualization |
 | Digitransit MQTT, HSL HFP, Digitraffic and Föli | Real-time transport data, where available |
 | Finnish Meteorological Institute and Digitraffic Weather | Meteorological and road weather data |
 
-The public OpenWayMap API will normalize external data and expose it independently of the underlying providers. No hosted third-party routing API is required for the proposed MVP.
+The public OpenWayMap API will normalize external data and expose it independently of the underlying providers. Route calculation and optimization will be performed by internal backend algorithms using synchronized transport schedules, geographic information, and available real-time data.
+
+No external routing engine or hosted third-party routing API is required for the proposed MVP.
 
 ### Verified keyless data sources
 
@@ -40,7 +42,9 @@ The following endpoints were tested on 19 December 2026 without API keys or auth
 | [OpenStreetMap API](https://api.openstreetmap.org/api/0.6/map) | Geographic data within a small bounding box | 200 OK |
 | [Nominatim](https://nominatim.openstreetmap.org/search) | Address and place search | 200 OK |
 
-Digitraffic requests require gzip support. The `Digitraffic-User` header identifies the application; it is not an API key. The FMI test queried the available WFS stored queries. The REST and GraphQL examples below use curl. Authentication-dependent examples are illustrative and have not been tested with provider credentials.
+Digitraffic requests require gzip support. The `Digitraffic-User` header identifies the application; it is not an API key. The FMI test queried the available WFS stored queries.
+
+The REST and GraphQL examples below use curl. Authentication-dependent examples are illustrative and have not been tested with provider credentials.
 
 ### Quick GTFS availability check
 
@@ -61,9 +65,7 @@ content-range: bytes 0-1023/540989266
 
 `206 Partial Content` confirms successful delivery of the requested byte range. It does not indicate missing transport data. The total archive size may change when the dataset is updated. This request is an availability check, not a complete GTFS download.
 
-## 1. Public Transport and Journey Planning
-
-### 1.1 Fintraffic Mobility Database
+## 1. Fintraffic Mobility Database
 
 **Provider:** Fintraffic  
 **Data formats:** GTFS, GTFS-Realtime, NeTEx, GBFS and JSON.
@@ -86,10 +88,14 @@ Available data includes:
 - Independent transport data storage.
 - Data normalization.
 - Local timetable processing.
+- Deterministic route calculation.
+- Transfer identification and validation.
 - Historical transport analysis.
 - Enrichment of routing data.
 
-The national static GTFS dataset is available without registration and will serve as the primary timetable input for OpenTripPlanner. Other Mobility Database APIs requiring registration or API keys are deferred.
+The national static GTFS dataset is available without registration and will serve as the primary timetable input for the OpenWayMap routing engine.
+
+Other Mobility Database APIs requiring registration or API keys are deferred.
 
 **Quick HTTP request (GTFS download, no API key):**
 
@@ -121,52 +127,6 @@ These requests follow the provider's published API specifications. Authenticated
 - [Fintraffic](https://www.fintraffic.fi/en)
 - [Timetable API](https://mobility.mobility-database.fintraffic.fi/timetable/swagger-ui/index.html)
 - [GBFS API](https://mobility.mobility-database.fintraffic.fi/gbfs/swagger-ui/index.html)
-
-### 1.2 OpenTripPlanner
-
-**Maintainers:** OpenTripPlanner development community  
-**Type:** Open-source routing engine  
-**License:** LGPL.
-
-OpenTripPlanner is a multimodal journey planning engine that combines transportation schedules with geographic data.
-
-Available capabilities:
-
-- Public transport routing.
-- Walking and cycling routes.
-- Multimodal journey planning.
-- GTFS and OpenStreetMap integration.
-- Real-time transport updates.
-- Self-hosted routing infrastructure.
-
-**Intended use in OpenWayMap:**
-
-OpenTripPlanner is the selected engine for self-hosted multimodal routing. The service will build its routing graph from the national Fintraffic GTFS dataset and OpenStreetMap PBF data for Finland. OpenWayMap will access the locally hosted GTFS GraphQL API without depending on an external routing API key.
-
-**Local GraphQL endpoint (default port):**
-
-`http://localhost:8080/otp/gtfs/v1`
-
-The nationwide graph build, resource requirements, timetable refresh process, and real-time updater configuration must be validated during implementation.
-
-**Quick GraphQL request (POST, self-hosted):**
-
-```bash
-curl -fsS -H 'Content-Type: application/json' \
-  --data '{"query":"{ stops { gtfsId name } }"}' \
-  'http://localhost:8080/otp/gtfs/v1'
-```
-
-The query retrieves stop identifiers and names from the local routing graph. A running OpenTripPlanner instance with imported GTFS and OSM data is required. This example has not been executed against a local deployment. On a national graph, the response may be large.
-
-**Resources:**
-
-- [Official website](https://www.opentripplanner.org/)
-- [Documentation](https://docs.opentripplanner.org/)
-- [GitHub repository](https://github.com/opentripplanner/OpenTripPlanner)
-- [Docker container documentation](https://docs.opentripplanner.org/en/latest/Container-Image/)
-- [GTFS GraphQL documentation](https://docs.opentripplanner.org/en/latest/apis/GTFS-GraphQL-API/)
-- [Finland OpenStreetMap PBF extract](https://download.geofabrik.de/europe/finland-latest.osm.pbf)
 
 ## 2. Real-Time Transport and Telemetry
 
@@ -400,7 +360,9 @@ FMI provides machine-readable meteorological observations and forecasts without 
 
 **Verified request:** [List available stored queries](https://opendata.fmi.fi/wfs?service=WFS&version=2.0.0&request=listStoredQueries).
 
-**Intended use in OpenWayMap:** Weather-aware journey planning, delay analysis and predictive transport models. Relevant observation and forecast queries will be selected during implementation.
+**Intended use in OpenWayMap:**
+
+Weather-aware journey planning, delay analysis and predictive transport models. Relevant observation and forecast queries will be selected during implementation.
 
 **Quick HTTP requests (GET, WFS, no API key):**
 
@@ -568,6 +530,8 @@ Available geographic information includes:
 
 OpenStreetMap will provide geographic information for transport visualization, pedestrian navigation, route planning, and leisure activity discovery.
 
+Geographic data will also support the construction of the internal routing network and the calculation of pedestrian connections between public transport stops.
+
 Map attribution must remain visible:
 
 `© OpenStreetMap contributors`
@@ -589,7 +553,7 @@ curl -fL 'https://download.geofabrik.de/europe/finland-latest.osm.pbf' \
   -o finland-latest.osm.pbf
 ```
 
-The PBF is a bulk geographic dataset for the local routing graph. This is a full file download, not a REST data query.
+The PBF is a bulk geographic dataset for the internal routing network. This is a full file download, not a REST data query.
 
 **Resources:**
 
@@ -720,6 +684,29 @@ This is a provider-documented demonstration request for London, not evidence of 
 
 ## 7. AI Integration and Journey Optimization
 
+### 7.1 Deterministic Routing
+
+OpenWayMap will implement route calculation and journey optimization within its own backend. The routing engine will operate on normalized transport schedules, geographic data, and available real-time information.
+
+Candidate algorithms include timetable-based routing, graph search, and multi-criteria optimization. The final implementation will be selected based on correctness, performance, memory consumption, and scalability.
+
+Potential optimization criteria include:
+
+- Total journey duration.
+- Departure and arrival times.
+- Number of transfers.
+- Transfer waiting time.
+- Walking distance.
+- Transport delays.
+- Cancellation and disruption information.
+- Transfer reliability.
+- Ticket prices, where available.
+- User-defined preferences.
+
+Routes will be evaluated using deterministic rules and configurable metrics. Given identical input data and configuration, the routing engine should produce reproducible results.
+
+### 7.2 AI-Assisted Integration
+
 OpenWayMap is intended to support AI-assisted interaction with normalized transport and geographic data.
 
 Potential applications include:
@@ -735,7 +722,9 @@ Potential applications include:
 
 AI components should operate on reliable, traceable data obtained from external providers.
 
-Predictive models may generate reusable transport forecasts, while deterministic backend algorithms evaluate route alternatives according to user preferences and available metrics.
+Predictive models may generate reusable transport forecasts, while deterministic backend algorithms calculate and evaluate route alternatives according to user preferences and available metrics.
+
+AI integration is optional and is not required for the core routing functionality.
 
 ## 8. Data Attribution and Licensing
 
@@ -772,7 +761,6 @@ Special thanks to:
 - Matkahuolto
 - VR Group
 - OpenStreetMap contributors
-- OpenTripPlanner contributors
 - Nominatim contributors
 - Volodymyr Agafonkin and the Leaflet development community
 - MobilityData
